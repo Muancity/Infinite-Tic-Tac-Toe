@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>사라지는 틱택토 (Infinite Tic-Tac-Toe)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                    },
+                    colors: {
+                        xcolor: '#3b82f6', // 선명한 블루
+                        ocolor: '#f43f5e', // 코랄 레드
+                    }
+                }
+            }
+        };
+    </script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* X, O SVG 그리기 애니메이션 */
+        @keyframes drawLine {
+            to {
+                stroke-dashoffset: 0;
+            }
+        }
+        .draw-x line {
+            stroke-dasharray: 100;
+            stroke-dashoffset: 100;
+            animation: drawLine 0.22s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+        .draw-x line:nth-child(2) {
+            animation-delay: 0.08s;
+        }
+        .draw-o circle {
+            stroke-dasharray: 220;
+            stroke-dashoffset: 220;
+            animation: drawLine 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+
+        /* 다음에 사라질 말 힌트 애니메이션 (표시 모드일 때만 적용) */
+        @keyframes vanishPulse {
+            0%, 100% { opacity: 0.45; transform: scale(0.95); }
+            50% { opacity: 0.85; transform: scale(1); }
+        }
+        .will-vanish {
+            border-style: dashed !important;
+            border-color: #94a3b8 !important;
+            animation: vanishPulse 1.4s ease-in-out infinite;
+        }
+        .dark .will-vanish {
+            border-color: #64748b !important;
+        }
+
+        /* 말 사라질 때 효과 */
+        @keyframes popOut {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(0.3); opacity: 0; }
+        }
+        .pop-out {
+            animation: popOut 0.22s ease-in forwards;
+        }
+
+        /* 승리 셀 강조 */
+        @keyframes winPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.03); }
+        }
+        .win-cell-x {
+            background-color: rgba(59, 130, 246, 0.15) !important;
+            border-color: #3b82f6 !important;
+            animation: winPulse 1s ease-in-out infinite;
+        }
+        .dark .win-cell-x {
+            background-color: rgba(59, 130, 246, 0.25) !important;
+        }
+        .win-cell-o {
+            background-color: rgba(244, 63, 94, 0.15) !important;
+            border-color: #f43f5e !important;
+            animation: winPulse 1s ease-in-out infinite;
+        }
+        .dark .win-cell-o {
+            background-color: rgba(244, 63, 94, 0.25) !important;
+        }
+
+        /* 승리 라인 애니메이션 */
+        #winning-line {
+            transition: stroke-dashoffset 0.38s cubic-bezier(0.4, 0, 0.2, 1);
+            stroke-linecap: round;
+        }
+
+        /* 셀 크기 절대 고정 */
+        #board > button {
+            aspect-ratio: 1 / 1;
+            min-width: 0;
+            min-height: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col items-center justify-center p-4 transition-colors duration-300 select-none">
+
+    <main class="w-full max-w-md mx-auto flex flex-col gap-4">
+
+        <!-- 헤더 -->
+        <header class="flex items-center justify-between gap-2 px-1">
+            <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight flex items-center gap-1.5 whitespace-nowrap">
+                <span class="text-xcolor">∞</span>
+                <span id="title-text">사라지는 틱택토</span>
+            </h1>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+                <!-- 언어 선택 -->
+                <select id="lang-select" aria-label="언어 선택" class="h-9 px-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-sm focus:outline-none cursor-pointer">
+                    <option value="ko">🇰🇷 한국어</option>
+                    <option value="en">🇺🇸 English</option>
+                    <option value="ja">🇯🇵 日本語</option>
+                    <option value="zh-CN">🇨🇳 中文(简)</option>
+                    <option value="zh-TW">🇹🇼 中文(繁)</option>
+                    <option value="es">🇪🇸 Español</option>
+                    <option value="fr">🇫🇷 Français</option>
+                    <option value="de">🇩🇪 Deutsch</option>
+                    <option value="ru">🇷🇺 Русский</option>
+                    <option value="pt">🇵🇹 Português</option>
+                    <option value="it">🇮🇹 Italiano</option>
+                    <option value="vi">🇻🇳 Tiếng Việt</option>
+                    <option value="th">🇹🇭 ไทย</option>
+                    <option value="id">🇮🇩 Bahasa</option>
+                    <option value="hi">🇮🇳 हिन्दी</option>
+                    <option value="ar">🇸🇦 العربية</option>
+                </select>
+
+                <!-- 효과음 토글 -->
+                <button id="sound-toggle" aria-label="효과음 전환" class="w-9 h-9 flex items-center justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:scale-95">
+                    <svg id="sound-on-icon" class="w-4 h-4 text-slate-700 dark:text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"></path>
+                    </svg>
+                    <svg id="sound-off-icon" class="w-4 h-4 text-slate-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"></path>
+                    </svg>
+                </button>
+
+                <!-- 다크/라이트 모드 토글 -->
+                <button id="theme-toggle" aria-label="테마 전환" class="w-9 h-9 flex items-center justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:scale-95">
+                    <svg id="sun-icon" class="w-4 h-4 text-amber-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                    </svg>
+                    <svg id="moon-icon" class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- 설정 카드 -->
+        <section class="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col gap-3">
+            <!-- 모드 선택 -->
+            <div class="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl gap-1">
+                <button id="mode-ai" class="py-2 text-sm font-bold rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all">
+                    AI와 대결
+                </button>
+                <button id="mode-pvp" class="py-2 text-sm font-semibold rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-all">
+                    2인 대결
+                </button>
+            </div>
+
+            <!-- AI 난이도 선택 -->
+            <div id="difficulty-container" class="flex items-center justify-between px-1">
+                <span id="diff-label" class="text-xs font-semibold text-slate-500 dark:text-slate-400">AI 난이도</span>
+                <div class="flex gap-1.5">
+                    <button data-diff="easy" class="diff-btn px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all">Easy</button>
+                    <button data-diff="medium" class="diff-btn px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all">Medium</button>
+                    <button data-diff="hard" class="diff-btn px-3 py-1 text-xs font-bold rounded-lg border border-xcolor bg-blue-50 dark:bg-blue-900/30 text-xcolor transition-all">Hard</button>
+                </div>
+            </div>
+
+            <!-- 사라질 말 표시 토글 -->
+            <div class="flex items-center justify-between px-1 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span id="hint-label" class="text-xs font-semibold text-slate-500 dark:text-slate-400">사라질 말 표시</span>
+                <div class="flex gap-1 p-0.5 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
+                    <button id="hint-show-btn" class="px-3 py-1 text-xs font-bold rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all">보이게</button>
+                    <button id="hint-hide-btn" class="px-3 py-1 text-xs font-semibold rounded-md text-slate-500 dark:text-slate-400 transition-all">안 보이게</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 점수판 -->
+        <section class="grid grid-cols-2 gap-3">
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col items-center">
+                <span id="label-x" class="text-xs font-bold text-xcolor mb-0.5">X (나)</span>
+                <span id="score-x" class="text-2xl font-extrabold text-slate-800 dark:text-white">0</span>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-2xl p-3 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col items-center">
+                <span id="label-o" class="text-xs font-bold text-ocolor mb-0.5">O (AI)</span>
+                <span id="score-o" class="text-2xl font-extrabold text-slate-800 dark:text-white">0</span>
+            </div>
+        </section>
+
+        <!-- 현재 상태 배너 -->
+        <div id="status-banner" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-4 text-center text-sm sm:text-base font-bold shadow-sm transition-all flex items-center justify-center gap-2">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-xcolor"></span>
+            <span>X (나)의 차례입니다</span>
+        </div>
+
+        <!-- 3x3 게임 보드 -->
+        <div class="relative bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-md">
+            <div id="board" class="grid grid-cols-3 grid-rows-3 gap-2.5 sm:gap-3 aspect-square w-full relative z-10">
+                <!-- JS로 9개 셀 생성 -->
+            </div>
+            <!-- 승리 라인 오버레이 -->
+            <svg id="winning-svg" class="absolute inset-0 w-full h-full pointer-events-none z-20 p-3 sm:p-4" viewBox="0 0 300 300">
+                <line id="winning-line" x1="0" y1="0" x2="0" y2="0" stroke="transparent" stroke-width="10" />
+            </svg>
+        </div>
+
+        <!-- 하단 버튼 -->
+        <div class="grid grid-cols-2 gap-3 pt-1">
+            <button id="restart-btn" class="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-sm shadow-md hover:opacity-90 active:scale-[0.98] transition-all">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                </svg>
+                <span id="restart-text">다시 시작</span>
+            </button>
+            <button id="reset-score-btn" class="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-bold text-sm shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.98] transition-all">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                </svg>
+                <span id="reset-score-text">점수 초기화</span>
+            </button>
+        </div>
+
+        <!-- 규칙 안내 -->
+        <p id="footer-rule" class="text-center text-xs text-slate-400 dark:text-slate-500 mt-1">
+            각 플레이어는 최대 3개의 말만 둘 수 있습니다. 4번째 말을 두면 가장 오래된 말이 사라집니다!
+        </p>
+
+    </main>
+
+    <script>
+        // ==========================================
+        // 다국어 (16개 언어) 사전
+        // ==========================================
+        const I18N = {
+            ko: {
+                title: '사라지는 틱택토',
+                modeAi: 'AI와 대결', modePvp: '2인 대결',
+                diffLabel: 'AI 난이도',
+                hintLabel: '사라질 말 표시', hintShow: '보이게', hintHide: '안 보이게',
+                xAi: 'X (나)', oAi: 'O (AI)', xPvp: 'X (플레이어 1)', oPvp: 'O (플레이어 2)',
+                turnXAi: 'X (나)의 차례입니다', turnOAi: 'O (AI)의 차례입니다',
+                turnXP: 'X의 차례입니다', turnOP: 'O의 차례입니다',
+                aiThinking: 'AI가 수를 고민 중입니다...',
+                winXAi: '🎉 X (나) 승리!', winOAi: '🤖 O (AI) 승리!',
+                winXP: '🎉 X 플레이어 승리!', winOP: '🎉 O 플레이어 승리!',
+                restart: '다시 시작', resetScore: '점수 초기화',
+                footer: '각 플레이어는 최대 3개의 말만 둘 수 있습니다. 4번째 말을 두면 가장 오래된 말이 사라집니다!'
+            },
+            en: {
+                title: 'Infinite Tic-Tac-Toe',
+                modeAi: 'vs AI', modePvp: '2 Players',
+                diffLabel: 'AI Level',
+                hintLabel: 'Vanish Hint', hintShow: 'Show', hintHide: 'Hide',
+                xAi: 'X (You)', oAi: 'O (AI)', xPvp: 'X (Player 1)', oPvp: 'O (Player 2)',
+                turnXAi: 'Your turn (X)', turnOAi: 'AI turn (O)',
+                turnXP: "X's turn", turnOP: "O's turn",
+                aiThinking: 'AI is thinking...',
+                winXAi: '🎉 You (X) win!', winOAi: '🤖 AI (O) wins!',
+                winXP: '🎉 Player X wins!', winOP: '🎉 Player O wins!',
+                restart: 'Restart', resetScore: 'Reset Score',
+                footer: 'Max 3 marks per player. Placing a 4th removes your oldest mark!'
+            },
+            ja: {
+                title: '消える○×ゲーム',
+                modeAi: 'AI対戦', modePvp: '2人対戦',
+                diffLabel: 'AIレベル',
+                hintLabel: '消える印', hintShow: '表示', hintHide: '非表示',
+                xAi: 'X (あなた)', oAi: 'O (AI)', xPvp: 'X (P1)', oPvp: 'O (P2)',
+                turnXAi: 'あなたの番 (X)', turnOAi: 'AIの番 (O)',
+                turnXP: 'Xの番です', turnOP: 'Oの番です',
+                aiThinking: 'AIが思考中...',
+                winXAi: '🎉 あなたの勝ち!', winOAi: '🤖 AIの勝ち!',
+                winXP: '🎉 Xの勝ち!', winOP: '🎉 Oの勝ち!',
+                restart: 'やり直す', resetScore: 'スコア初期化',
+                footer: '各プレイヤーは最大3つまで置けます。4つ目を置くと一番古い印が消えます!'
+            },
+            'zh-CN': {
+                title: '消失井字棋',
+                modeAi: '对战AI', modePvp: '双人对战',
+                diffLabel: 'AI难度',
+                hintLabel: '消失提示', hintShow: '显示', hintHide: '隐藏',
+                xAi: 'X (你)', oAi: 'O (AI)', xPvp: 'X (玩家1)', oPvp: 'O (玩家2)',
+                turnXAi: '轮到你 (X)', turnOAi: '轮到AI (O)',
+                turnXP: '轮到 X', turnOP: '轮到 O',
+                aiThinking: 'AI思考中...',
+                winXAi: '🎉 你赢了 (X)!', winOAi: '🤖 AI赢了 (O)!',
+                winXP: '🎉 X 获胜!', winOP: '🎉 O 获胜!',
+                restart: '重新开始', resetScore: '重置分数',
+                footer: '每位玩家最多保留3枚棋子，落第4枚时最早的棋子会消失！'
+            },
+            'zh-TW': {
+                title: '消失井字棋',
+                modeAi: '對戰AI', modePvp: '雙人對戰',
+                diffLabel: 'AI難度',
+                hintLabel: '消失提示', hintShow: '顯示', hintHide: '隱藏',
+                xAi: 'X (你)', oAi: 'O (AI)', xPvp: 'X (玩家1)', oPvp: 'O (玩家2)',
+                turnXAi: '輪到你 (X)', turnOAi: '輪到AI (O)',
+                turnXP: '輪到 X', turnOP: '輪到 O',
+                aiThinking: 'AI思考中...',
+                winXAi: '🎉 你贏了 (X)!', winOAi: '🤖 AI贏了 (O)!',
+                winXP: '🎉 X 獲勝!', winOP: '🎉 O 獲勝!',
+                restart: '重新開始', resetScore: '重置分數',
+                footer: '每位玩家最多保留3枚棋子，落第4枚時最早的棋子會消失！'
+            },
+            es: {
+                title: 'Tres en Raya Infinito',
+                modeAi: 'vs IA', modePvp: '2 Jugadores',
+                diffLabel: 'Nivel IA',
+                hintLabel: 'Aviso borrar', hintShow: 'Mostrar', hintHide: 'Ocultar',
+                xAi: 'X (Tú)', oAi: 'O (IA)', xPvp: 'X (J1)', oPvp: 'O (J2)',
+                turnXAi: 'Tu turno (X)', turnOAi: 'Turno IA (O)',
+                turnXP: 'Turno de X', turnOP: 'Turno de O',
+                aiThinking: 'La IA está pensando...',
+                winXAi: '🎉 ¡Ganaste!', winOAi: '🤖 ¡Gana la IA!',
+                winXP: '🎉 ¡Gana X!', winOP: '🎉 ¡Gana O!',
+                restart: 'Reiniciar', resetScore: 'Borrar puntos',
+                footer: 'Máx. 3 fichas por jugador. ¡La 4ª elimina la más antigua!'
+            },
+            fr: {
+                title: 'Morpion Infini',
+                modeAi: 'vs IA', modePvp: '2 Joueurs',
+                diffLabel: 'Niveau IA',
+                hintLabel: 'Alerte', hintShow: 'Afficher', hintHide: 'Masquer',
+                xAi: 'X (Vous)', oAi: 'O (IA)', xPvp: 'X (J1)', oPvp: 'O (J2)',
+                turnXAi: 'À vous (X)', turnOAi: 'Tour IA (O)',
+                turnXP: 'Tour de X', turnOP: 'Tour de O',
+                aiThinking: "L'IA réfléchit...",
+                winXAi: '🎉 Vous gagnez !', winOAi: "🤖 L'IA gagne !",
+                winXP: '🎉 X gagne !', winOP: '🎉 O gagne !',
+                restart: 'Recommencer', resetScore: 'Réinitialiser',
+                footer: 'Max 3 marques par joueur. La 4e supprime la plus ancienne !'
+            },
+            de: {
+                title: 'Endlos Tic-Tac-Toe',
+                modeAi: 'vs KI', modePvp: '2 Spieler',
+                diffLabel: 'KI-Stufe',
+                hintLabel: 'Hinweis', hintShow: 'Zeigen', hintHide: 'Verstecken',
+                xAi: 'X (Du)', oAi: 'O (KI)', xPvp: 'X (S1)', oPvp: 'O (S2)',
+                turnXAi: 'Du bist dran (X)', turnOAi: 'KI ist dran (O)',
+                turnXP: 'X ist dran', turnOP: 'O ist dran',
+                aiThinking: 'KI denkt nach...',
+                winXAi: '🎉 Du gewinnst!', winOAi: '🤖 KI gewinnt!',
+                winXP: '🎉 X gewinnt!', winOP: '🎉 O gewinnt!',
+                restart: 'Neu starten', resetScore: 'Punkte löschen',
+                footer: 'Max. 3 Marken pro Spieler. Die 4. entfernt die älteste!'
+            },
+            ru: {
+                title: 'Бесконечные крестики',
+                modeAi: 'Против ИИ', modePvp: '2 игрока',
+                diffLabel: 'Уровень ИИ',
+                hintLabel: 'Подсказка', hintShow: 'Показать', hintHide: 'Скрыть',
+                xAi: 'X (Вы)', oAi: 'O (ИИ)', xPvp: 'X (Игрок 1)', oPvp: 'O (Игрок 2)',
+                turnXAi: 'Ваш ход (X)', turnOAi: 'Ход ИИ (O)',
+                turnXP: 'Ход X', turnOP: 'Ход O',
+                aiThinking: 'ИИ думает...',
+                winXAi: '🎉 Вы победили!', winOAi: '🤖 ИИ победил!',
+                winXP: '🎉 X победил!', winOP: '🎉 O победил!',
+                restart: 'Заново', resetScore: 'Сброс счета',
+                footer: 'Макс. 3 знака у игрока. 4-й убирает самый старый!'
+            },
+            pt: {
+                title: 'Jogo da Velha Infinito',
+                modeAi: 'vs IA', modePvp: '2 Jogadores',
+                diffLabel: 'Nível IA',
+                hintLabel: 'Dica', hintShow: 'Mostrar', hintHide: 'Ocultar',
+                xAi: 'X (Você)', oAi: 'O (IA)', xPvp: 'X (J1)', oPvp: 'O (J2)',
+                turnXAi: 'Sua vez (X)', turnOAi: 'Vez da IA (O)',
+                turnXP: 'Vez de X', turnOP: 'Vez de O',
+                aiThinking: 'A IA está pensando...',
+                winXAi: '🎉 Você venceu!', winOAi: '🤖 A IA venceu!',
+                winXP: '🎉 X venceu!', winOP: '🎉 O venceu!',
+                restart: 'Reiniciar', resetScore: 'Zerar placar',
+                footer: 'Máx. 3 marcas por jogador. A 4ª remove a mais antiga!'
+            },
+            it: {
+                title: 'Tris Infinito',
+                modeAi: 'vs IA', modePvp: '2 Giocatori',
+                diffLabel: 'Livello IA',
+                hintLabel: 'Suggerimento', hintShow: 'Mostra', hintHide: 'Nascondi',
+                xAi: 'X (Tu)', oAi: 'O (IA)', xPvp: 'X (G1)', oPvp: 'O (G2)',
+                turnXAi: 'Tocca a te (X)', turnOAi: "Tocca all'IA (O)",
+                turnXP: 'Tocca a X', turnOP: 'Tocca a O',
+                aiThinking: "L'IA sta pensando...",
+                winXAi: '🎉 Hai vinto!', winOAi: "🤖 L'IA vince!",
+                winXP: '🎉 Vince X!', winOP: '🎉 Vince O!',
+                restart: 'Ricomincia', resetScore: 'Azzera punteggio',
+                footer: 'Max 3 simboli per giocatore. Il 4° rimuove il più vecchio!'
+            },
+            vi: {
+                title: 'Cờ Caro Vô Cực',
+                modeAi: 'Đấu AI', modePvp: '2 Người',
+                diffLabel: 'Độ khó AI',
+                hintLabel: 'Gợi ý xóa', hintShow: 'Hiện', hintHide: 'Ẩn',
+                xAi: 'X (Bạn)', oAi: 'O (AI)', xPvp: 'X (P1)', oPvp: 'O (P2)',
+                turnXAi: 'Lượt của bạn (X)', turnOAi: 'Lượt AI (O)',
+                turnXP: 'Lượt X', turnOP: 'Lượt O',
+                aiThinking: 'AI đang suy nghĩ...',
+                winXAi: '🎉 Bạn thắng!', winOAi: '🤖 AI thắng!',
+                winXP: '🎉 X thắng!', winOP: '🎉 O thắng!',
+                restart: 'Chơi lại', resetScore: 'Xóa điểm',
+                footer: 'Tối đa 3 quân mỗi bên. Quân thứ 4 sẽ làm biến mất quân cũ nhất!'
+            },
+            th: {
+                title: 'โอเอกซ์ไม่รู้จบ',
+                modeAi: 'เล่นกับ AI', modePvp: '2 ผู้เล่น',
+                diffLabel: 'ระดับ AI',
+                hintLabel: 'แสดงตัวที่จะหาย', hintShow: 'แสดง', hintHide: 'ซ่อน',
+                xAi: 'X (คุณ)', oAi: 'O (AI)', xPvp: 'X (P1)', oPvp: 'O (P2)',
+                turnXAi: 'ตาของคุณ (X)', turnOAi: 'ตาของ AI (O)',
+                turnXP: 'ตาของ X', turnOP: 'ตาของ O',
+                aiThinking: 'AI กำลังคิด...',
+                winXAi: '🎉 คุณชนะ!', winOAi: '🤖 AI ชนะ!',
+                winXP: '🎉 X ชนะ!', winOP: '🎉 O ชนะ!',
+                restart: 'เริ่มใหม่', resetScore: 'รีเซ็ตคะแนน',
+                footer: 'วางได้สูงสุดคนละ 3 ตัว ตัวที่ 4 จะลบตัวที่เก่าที่สุด!'
+            },
+            id: {
+                title: 'Tic-Tac-Toe Abadi',
+                modeAi: 'vs AI', modePvp: '2 Pemain',
+                diffLabel: 'Level AI',
+                hintLabel: 'Petunjuk', hintShow: 'Tampil', hintHide: 'Sembunyi',
+                xAi: 'X (Kamu)', oAi: 'O (AI)', xPvp: 'X (P1)', oPvp: 'O (P2)',
+                turnXAi: 'Giliranmu (X)', turnOAi: 'Giliran AI (O)',
+                turnXP: 'Giliran X', turnOP: 'Giliran O',
+                aiThinking: 'AI sedang berpikir...',
+                winXAi: '🎉 Kamu menang!', winOAi: '🤖 AI menang!',
+                winXP: '🎉 X menang!', winOP: '🎉 O menang!',
+                restart: 'Ulangi', resetScore: 'Reset Skor',
+                footer: 'Maks 3 tanda per pemain. Tanda ke-4 menghapus yang paling lama!'
+            },
+            hi: {
+                title: 'अनंत टिक-टैक-टो',
+                modeAi: 'AI के साथ', modePvp: '2 खिलाड़ी',
+                diffLabel: 'AI स्तर',
+                hintLabel: 'संकेत', hintShow: 'दिखाएं', hintHide: 'छुपाएं',
+                xAi: 'X (आप)', oAi: 'O (AI)', xPvp: 'X (P1)', oPvp: 'O (P2)',
+                turnXAi: 'आपकी बारी (X)', turnOAi: 'AI की बारी (O)',
+                turnXP: 'X की बारी', turnOP: 'O की बारी',
+                aiThinking: 'AI सोच रहा है...',
+                winXAi: '🎉 आप जीते!', winOAi: '🤖 AI जीता!',
+                winXP: '🎉 X जीता!', winOP: '🎉 O जीता!',
+                restart: 'फिर से शुरू', resetScore: 'स्कोर रीसेट',
+                footer: 'प्रति खिलाड़ी अधिकतम 3 निशान। चौथा निशान सबसे पुराने को हटा देता है!'
+            },
+            ar: {
+                title: 'إكس أو اللانهائية',
+                modeAi: 'ضد الذكاء', modePvp: 'لاعبان',
+                diffLabel: 'مستوى الذكاء',
+                hintLabel: 'تلميح الحذف', hintShow: 'إظهار', hintHide: 'إخفاء',
+                xAi: 'X (أنت)', oAi: 'O (الذكاء)', xPvp: 'X (لاعب 1)', oPvp: 'O (لاعب 2)',
+                turnXAi: 'دورك (X)', turnOAi: 'دور الذكاء (O)',
+                turnXP: 'دور X', turnOP: 'دور O',
+                aiThinking: 'الذكاء يفكر...',
+                winXAi: '🎉 أنت الفائز!', winOAi: '🤖 الذكاء فاز!',
+                winXP: '🎉 X فاز!', winOP: '🎉 O فاز!',
+                restart: 'إعادة', resetScore: 'تصفير النقاط',
+                footer: 'بحد أقصى 3 علامات لكل لاعب. العلامة الرابعة تزيل الأقدم!'
+            }
+        };
+
+        // ==========================================
+        // 게임 상태 변수
+        // ==========================================
+        let xQueue = []; // X가 둔 위치 순서 (최대 3개)
+        let oQueue = []; // O가 둔 위치 순서 (최대 3개)
+        let currentPlayer = 'X';
+        let gameActive = true;
+        let isAiThinking = false;
+        let gameMode = 'ai';       // 'ai' | 'pvp'
+        let aiDifficulty = 'hard'; // 'easy' | 'medium' | 'hard'
+        let showVanishHint = true; // 사라질 말 표시 여부
+        let soundEnabled = true;   // 효과음 여부
+        let currentLang = 'ko';
+        let scores = { X: 0, O: 0 };
+
+        const WIN_PATTERNS = [
+            [0, 1, 2], [3, 4, 5], [6, 7, 8],
+            [0, 3, 6], [1, 4, 7], [2, 5, 8],
+            [0, 4, 8], [2, 4, 6]
+        ];
+
+        const LINE_COORDS = {
+            '0,1,2': { x1: 20,  y1: 50,  x2: 280, y2: 50  },
+            '3,4,5': { x1: 20,  y1: 150, x2: 280, y2: 150 },
+            '6,7,8': { x1: 20,  y1: 250, x2: 280, y2: 250 },
+            '0,3,6': { x1: 50,  y1: 20,  x2: 50,  y2: 280 },
+            '1,4,7': { x1: 150, y1: 20,  x2: 150, y2: 280 },
+            '2,5,8': { x1: 250, y1: 20,  x2: 250, y2: 280 },
+            '0,4,8': { x1: 25,  y1: 25,  x2: 275, y2: 275 },
+            '2,4,6': { x1: 275, y1: 25,  x2: 25,  y2: 275 }
+        };
+
+        // DOM 요소 참조
+        const boardEl = document.getElementById('board');
+        const statusBanner = document.getElementById('status-banner');
+        const winningLineEl = document.getElementById('winning-line');
+        const scoreXEl = document.getElementById('score-x');
+        const scoreOEl = document.getElementById('score-o');
+        const labelXEl = document.getElementById('label-x');
+        const labelOEl = document.getElementById('label-o');
+        const modeAiBtn = document.getElementById('mode-ai');
+        const modePvpBtn = document.getElementById('mode-pvp');
+        const diffContainer = document.getElementById('difficulty-container');
+        const diffBtns = document.querySelectorAll('.diff-btn');
+        const hintShowBtn = document.getElementById('hint-show-btn');
+        const hintHideBtn = document.getElementById('hint-hide-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const resetScoreBtn = document.getElementById('reset-score-btn');
+        const langSelect = document.getElementById('lang-select');
+        const soundToggleBtn = document.getElementById('sound-toggle');
+        const soundOnIcon = document.getElementById('sound-on-icon');
+        const soundOffIcon = document.getElementById('sound-off-icon');
+        const themeToggleBtn = document.getElementById('theme-toggle');
+        const sunIcon = document.getElementById('sun-icon');
+        const moonIcon = document.getElementById('moon-icon');
+
+        // ==========================================
+        // Web Audio API 물방울 효과음 합성
+        // ==========================================
+        let audioCtx = null;
+
+        function ensureAudioCtx() {
+            if (!soundEnabled) return null;
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) {
+                    audioCtx = new AudioContextClass();
+                }
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            return audioCtx;
+        }
+
+        function playBubbleSound(player) {
+            const ctx = ensureAudioCtx();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            const startFreq = player === 'X' ? 420 : 520;
+            const endFreq = player === 'X' ? 780 : 920;
+            osc.frequency.setValueAtTime(startFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.08);
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        }
+
+        function playPopSound() {
+            const ctx = ensureAudioCtx();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(160, now + 0.09);
+            gain.gain.setValueAtTime(0.14, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.11);
+        }
+
+        function playWinSound() {
+            const ctx = ensureAudioCtx();
+            if (!ctx) return;
+            const notes = [523.25, 659.25, 783.99]; // 도 미 솔
+            notes.forEach((freq, idx) => {
+                const start = ctx.currentTime + idx * 0.09;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, start);
+                gain.gain.setValueAtTime(0.001, start);
+                gain.gain.linearRampToValueAtTime(0.18, start + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(start);
+                osc.stop(start + 0.36);
+            });
+        }
+
+        // ==========================================
+        // 보드 헬퍼 함수
+        // ==========================================
+        function getBoardState(xq = xQueue, oq = oQueue) {
+            const b = Array(9).fill(null);
+            xq.forEach(i => { b[i] = 'X'; });
+            oq.forEach(i => { b[i] = 'O'; });
+            return b;
+        }
+
+        function checkWinner(board) {
+            for (const pattern of WIN_PATTERNS) {
+                const [a, b, c] = pattern;
+                if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+                    return { winner: board[a], pattern };
+                }
+            }
+            return null;
+        }
+
+        function getMarkSVG(player) {
+            if (player === 'X') {
+                return `
+                    <svg class="w-3/5 h-3/5 draw-x text-xcolor pointer-events-none" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round">
+                        <line x1="20" y1="20" x2="80" y2="80"></line>
+                        <line x1="80" y1="20" x2="20" y2="80"></line>
+                    </svg>
+                `;
+            }
+            return `
+                <svg class="w-3/5 h-3/5 draw-o text-ocolor pointer-events-none" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="14">
+                    <circle cx="50" cy="50" r="32"></circle>
+                </svg>
+            `;
+        }
+
+        // ==========================================
+        // 보드 생성 및 시각화 업데이트
+        // ==========================================
+        function initBoard() {
+            boardEl.innerHTML = '';
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('button');
+                cell.type = 'button';
+                cell.dataset.index = i;
+                cell.setAttribute('aria-label', `${i + 1}`);
+                cell.className = 'relative rounded-2xl bg-slate-50 dark:bg-slate-800/70 border-2 border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/80 active:scale-95 transition-all duration-150 focus:outline-none';
+                cell.addEventListener('click', () => handleCellClick(i));
+                boardEl.appendChild(cell);
+            }
+            resetWinningLine();
+            syncBoardVisuals();
+            updateStatusUI();
+        }
+
+        function syncBoardVisuals() {
+            const cells = boardEl.children;
+            if (!cells || cells.length !== 9) return;
+
+            for (let i = 0; i < 9; i++) {
+                const cell = cells[i];
+                cell.classList.remove('will-vanish');
+                const oldBadge = cell.querySelector('.order-badge');
+                if (oldBadge) oldBadge.remove();
+            }
+
+            if (!showVanishHint || !gameActive) return;
+
+            const addBadges = (queue, colorClass) => {
+                queue.forEach((cellIdx, order) => {
+                    const cell = cells[cellIdx];
+                    if (!cell) return;
+                    const badge = document.createElement('span');
+                    badge.className = `order-badge absolute top-1.5 left-2 text-[10px] font-extrabold ${colorClass} opacity-75 pointer-events-none`;
+                    badge.textContent = order + 1;
+                    cell.appendChild(badge);
+                });
+            };
+
+            addBadges(xQueue, 'text-xcolor');
+            addBadges(oQueue, 'text-ocolor');
+
+            // 현재 턴 플레이어가 이미 3개를 두었다면 가장 먼저 사라질 말 표시
+            if (currentPlayer === 'X' && xQueue.length === 3) {
+                cells[xQueue[0]].classList.add('will-vanish');
+            } else if (currentPlayer === 'O' && oQueue.length === 3) {
+                cells[oQueue[0]].classList.add('will-vanish');
+            }
+        }
+
+        function resetWinningLine() {
+            winningLineEl.setAttribute('stroke', 'transparent');
+            winningLineEl.setAttribute('x1', '0');
+            winningLineEl.setAttribute('y1', '0');
+            winningLineEl.setAttribute('x2', '0');
+            winningLineEl.setAttribute('y2', '0');
+            winningLineEl.style.strokeDasharray = '0';
+            winningLineEl.style.strokeDashoffset = '0';
+        }
+
+        function drawWinningLine(pattern, winner) {
+            const coords = LINE_COORDS[pattern.join(',')];
+            if (!coords) return;
+            winningLineEl.setAttribute('x1', coords.x1);
+            winningLineEl.setAttribute('y1', coords.y1);
+            winningLineEl.setAttribute('x2', coords.x2);
+            winningLineEl.setAttribute('y2', coords.y2);
+            winningLineEl.setAttribute('stroke', winner === 'X' ? '#3b82f6' : '#f43f5e');
+            const len = Math.hypot(coords.x2 - coords.x1, coords.y2 - coords.y1);
+            winningLineEl.style.strokeDasharray = len;
+            winningLineEl.style.strokeDashoffset = len;
+            winningLineEl.getBoundingClientRect();
+            winningLineEl.style.strokeDashoffset = '0';
+        }
+
+        // ==========================================
+        // 게임 진행 로직
+        // ==========================================
+        function handleCellClick(index) {
+            if (!gameActive || isAiThinking) return;
+            const board = getBoardState();
+            if (board[index] !== null) return;
+
+            makeMove(index, currentPlayer);
+
+            if (gameActive && gameMode === 'ai' && currentPlayer === 'O') {
+                isAiThinking = true;
+                updateStatusUI();
+                setTimeout(() => {
+                    const move = getAiMove();
+                    isAiThinking = false;
+                    if (move !== null && gameActive) {
+                        makeMove(move, 'O');
+                    }
+                }, 380);
+            }
+        }
+
+        function makeMove(index, player) {
+            const queue = player === 'X' ? xQueue : oQueue;
+            let removedIdx = null;
+
+            // 4번째 말을 둘 때 가장 오래된 말 제거
+            if (queue.length >= 3) {
+                removedIdx = queue.shift();
+                const oldCell = boardEl.children[removedIdx];
+                if (oldCell) {
+                    oldCell.innerHTML = '';
+                    oldCell.classList.remove('cursor-default', 'will-vanish');
+                    oldCell.classList.add('cursor-pointer', 'hover:bg-slate-100', 'dark:hover:bg-slate-700/80');
+                }
+                playPopSound();
+            }
+
+            queue.push(index);
+            const cell = boardEl.children[index];
+            cell.innerHTML = getMarkSVG(player);
+            cell.classList.remove('cursor-pointer', 'hover:bg-slate-100', 'dark:hover:bg-slate-700/80');
+            cell.classList.add('cursor-default');
+            playBubbleSound(player);
+
+            const winResult = checkWinner(getBoardState());
+            if (winResult) {
+                gameActive = false;
+                scores[winResult.winner]++;
+                scoreXEl.textContent = scores.X;
+                scoreOEl.textContent = scores.O;
+                const winClass = winResult.winner === 'X' ? 'win-cell-x' : 'win-cell-o';
+                winResult.pattern.forEach(idx => boardEl.children[idx].classList.add(winClass));
+                drawWinningLine(winResult.pattern, winResult.winner);
+                syncBoardVisuals();
+                updateStatusUI(winResult.winner);
+                playWinSound();
+                return;
+            }
+
+            currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+            syncBoardVisuals();
+            updateStatusUI();
+        }
+
+        // ==========================================
+        // AI 알고리즘 (Easy / Medium / Hard)
+        // ==========================================
+        function getAiMove() {
+            const board = getBoardState();
+            const empty = board.map((v, i) => (v === null ? i : null)).filter(v => v !== null);
+            if (empty.length === 0) return null;
+
+            if (aiDifficulty === 'easy') {
+                return empty[Math.floor(Math.random() * empty.length)];
+            }
+
+            // 바로 이길 수 있는 수 체크
+            for (const idx of empty) {
+                const nq = [...oQueue];
+                if (nq.length >= 3) nq.shift();
+                nq.push(idx);
+                if (checkWinner(getBoardState(xQueue, nq))) return idx;
+            }
+
+            // 상대가 바로 이길 수 있는 수 막기
+            for (const idx of empty) {
+                const nxq = [...xQueue];
+                if (nxq.length >= 3) nxq.shift();
+                nxq.push(idx);
+                if (checkWinner(getBoardState(nxq, oQueue))) return idx;
+            }
+
+            if (aiDifficulty === 'medium') {
+                if (Math.random() < 0.45) {
+                    return empty[Math.floor(Math.random() * empty.length)];
+                }
+                return minimaxRoot(2);
+            }
+
+            return minimaxRoot(4);
+        }
+
+        function minimaxRoot(maxDepth) {
+            const board = getBoardState();
+            const empty = board.map((v, i) => (v === null ? i : null)).filter(v => v !== null);
+            let bestScore = -Infinity;
+            let bestMoves = [];
+
+            for (const idx of empty) {
+                const noq = [...oQueue];
+                if (noq.length >= 3) noq.shift();
+                noq.push(idx);
+                const score = minimax(xQueue, noq, maxDepth - 1, false);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMoves = [idx];
+                } else if (score === bestScore) {
+                    bestMoves.push(idx);
+                }
+            }
+            return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+        }
+
+        function minimax(xq, oq, depth, isMax) {
+            const res = checkWinner(getBoardState(xq, oq));
+            if (res) return res.winner === 'O' ? 100 + depth : -100 - depth;
+            if (depth === 0) return 0;
+
+            const board = getBoardState(xq, oq);
+            const empty = board.map((v, i) => (v === null ? i : null)).filter(v => v !== null);
+
+            if (isMax) {
+                let best = -Infinity;
+                for (const idx of empty) {
+                    const noq = [...oq];
+                    if (noq.length >= 3) noq.shift();
+                    noq.push(idx);
+                    best = Math.max(best, minimax(xq, noq, depth - 1, false));
+                }
+                return best;
+            } else {
+                let best = Infinity;
+                for (const idx of empty) {
+                    const nxq = [...xq];
+                    if (nxq.length >= 3) nxq.shift();
+                    nxq.push(idx);
+                    best = Math.min(best, minimax(nxq, oq, depth - 1, true));
+                }
+                return best;
+            }
+        }
+
+        // ==========================================
+        // UI 업데이트 함수
+        // ==========================================
+        function updateStatusUI(winner = null) {
+            const t = I18N[currentLang] || I18N.en;
+            if (winner === 'X') {
+                const text = gameMode === 'ai' ? t.winXAi : t.winXP;
+                statusBanner.innerHTML = `<span class="text-xcolor">${text}</span>`;
+                statusBanner.className = 'bg-blue-50 dark:bg-blue-950/60 border border-xcolor/40 rounded-xl py-2.5 px-4 text-center text-sm sm:text-base font-extrabold shadow-sm transition-all flex items-center justify-center gap-2';
+            } else if (winner === 'O') {
+                const text = gameMode === 'ai' ? t.winOAi : t.winOP;
+                statusBanner.innerHTML = `<span class="text-ocolor">${text}</span>`;
+                statusBanner.className = 'bg-rose-50 dark:bg-rose-950/60 border border-ocolor/40 rounded-xl py-2.5 px-4 text-center text-sm sm:text-base font-extrabold shadow-sm transition-all flex items-center justify-center gap-2';
+            } else if (isAiThinking) {
+                statusBanner.innerHTML = `<span class="inline-block w-2.5 h-2.5 rounded-full bg-ocolor animate-pulse"></span><span>${t.aiThinking}</span>`;
+                statusBanner.className = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-4 text-center text-sm sm:text-base font-bold shadow-sm transition-all flex items-center justify-center gap-2';
+            } else {
+                const dotColor = currentPlayer === 'X' ? 'bg-xcolor' : 'bg-ocolor';
+                const text = gameMode === 'ai'
+                    ? (currentPlayer === 'X' ? t.turnXAi : t.turnOAi)
+                    : (currentPlayer === 'X' ? t.turnXP : t.turnOP);
+                statusBanner.innerHTML = `<span class="inline-block w-2.5 h-2.5 rounded-full ${dotColor}"></span><span>${text}</span>`;
+                statusBanner.className = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl py-2.5 px-4 text-center text-sm sm:text-base font-bold shadow-sm transition-all flex items-center justify-center gap-2';
+            }
+        }
+
+        function applyLanguage(lang) {
+            currentLang = I18N[lang] ? lang : 'en';
+            const t = I18N[currentLang];
+            document.documentElement.lang = currentLang;
+
+            document.getElementById('title-text').textContent = t.title;
+            modeAiBtn.textContent = t.modeAi;
+            modePvpBtn.textContent = t.modePvp;
+            document.getElementById('diff-label').textContent = t.diffLabel;
+            document.getElementById('hint-label').textContent = t.hintLabel;
+            hintShowBtn.textContent = t.hintShow;
+            hintHideBtn.textContent = t.hintHide;
+            labelXEl.textContent = gameMode === 'ai' ? t.xAi : t.xPvp;
+            labelOEl.textContent = gameMode === 'ai' ? t.oAi : t.oPvp;
+            document.getElementById('restart-text').textContent = t.restart;
+            document.getElementById('reset-score-text').textContent = t.resetScore;
+            document.getElementById('footer-rule').textContent = t.footer;
+
+            updateStatusUI();
+        }
+
+        function updateHintToggleUI() {
+            if (showVanishHint) {
+                hintShowBtn.className = 'px-3 py-1 text-xs font-bold rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all';
+                hintHideBtn.className = 'px-3 py-1 text-xs font-semibold rounded-md text-slate-500 dark:text-slate-400 transition-all';
+            } else {
+                hintHideBtn.className = 'px-3 py-1 text-xs font-bold rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all';
+                hintShowBtn.className = 'px-3 py-1 text-xs font-semibold rounded-md text-slate-500 dark:text-slate-400 transition-all';
+            }
+        }
+
+        function restartRound() {
+            xQueue = [];
+            oQueue = [];
+            currentPlayer = 'X';
+            gameActive = true;
+            isAiThinking = false;
+            initBoard();
+        }
+
+        function resetScores() {
+            scores = { X: 0, O: 0 };
+            scoreXEl.textContent = '0';
+            scoreOEl.textContent = '0';
+            restartRound();
+        }
+
+        // ==========================================
+        // 이벤트 리스너 등록
+        // ==========================================
+        modeAiBtn.addEventListener('click', () => {
+            if (gameMode === 'ai') return;
+            gameMode = 'ai';
+            modeAiBtn.className = 'py-2 text-sm font-bold rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all';
+            modePvpBtn.className = 'py-2 text-sm font-semibold rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-all';
+            diffContainer.classList.remove('hidden');
+            applyLanguage(currentLang);
+            resetScores();
+        });
+
+        modePvpBtn.addEventListener('click', () => {
+            if (gameMode === 'pvp') return;
+            gameMode = 'pvp';
+            modePvpBtn.className = 'py-2 text-sm font-bold rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all';
+            modeAiBtn.className = 'py-2 text-sm font-semibold rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-all';
+            diffContainer.classList.add('hidden');
+            applyLanguage(currentLang);
+            resetScores();
+        });
+
+        diffBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                aiDifficulty = btn.dataset.diff;
+                diffBtns.forEach(b => {
+                    b.className = 'diff-btn px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all';
+                });
+                btn.className = 'diff-btn px-3 py-1 text-xs font-bold rounded-lg border border-xcolor bg-blue-50 dark:bg-blue-900/30 text-xcolor transition-all';
+                restartRound();
+            });
+        });
+
+        hintShowBtn.addEventListener('click', () => {
+            showVanishHint = true;
+            updateHintToggleUI();
+            syncBoardVisuals();
+        });
+
+        hintHideBtn.addEventListener('click', () => {
+            showVanishHint = false;
+            updateHintToggleUI();
+            syncBoardVisuals();
+        });
+
+        langSelect.addEventListener('change', (e) => {
+            applyLanguage(e.target.value);
+        });
+
+        soundToggleBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundOnIcon.classList.toggle('hidden', !soundEnabled);
+            soundOffIcon.classList.toggle('hidden', soundEnabled);
+        });
+
+        restartBtn.addEventListener('click', restartRound);
+        resetScoreBtn.addEventListener('click', resetScores);
+
+        // 다크/라이트 모드 초기 설정 및 토글
+        function updateThemeIcons(isDark) {
+            sunIcon.classList.toggle('hidden', !isDark);
+            moonIcon.classList.toggle('hidden', isDark);
+        }
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            document.documentElement.classList.add('dark');
+            updateThemeIcons(true);
+        }
+        themeToggleBtn.addEventListener('click', () => {
+            const isDark = document.documentElement.classList.toggle('dark');
+            updateThemeIcons(isDark);
+        });
+
+        // 게임 시작
+        applyLanguage(currentLang);
+        updateHintToggleUI();
+        initBoard();
+    </script>
+</body>
+</html>
